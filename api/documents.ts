@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { sql, ensureDb } from './_lib/db';
-import { auth, json } from './_lib/http';
-import { deletePdf } from './_lib/blob';
+import { sql, ensureDb } from './_lib/db.js';
+import { auth, json } from './_lib/http.js';
+import { deletePdf } from './_lib/blob.js';
 
 type Doc = {
   id: string; owner_id: string; title: string; description: string; blob_url: string;

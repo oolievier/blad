@@ -1,9 +1,9 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { put } from '@vercel/blob';
-import { auth, json } from '../_lib/http';
-import { readRawBody } from '../_lib/upload';
-import { sql, ensureDb } from '../_lib/db';
-import { randomShareId } from '../_lib/http';
+import { auth, json } from '../_lib/http.js';
+import { readRawBody } from '../_lib/upload.js';
+import { sql, ensureDb } from '../_lib/db.js';
+import { randomShareId } from '../_lib/http.js';
 
 export const config = { api: { bodyParser: false } };
 

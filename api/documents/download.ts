@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { sql, ensureDb } from '../_lib/db';
-import { getUser, json } from '../_lib/http';
+import { sql, ensureDb } from '../_lib/db.js';
+import { getUser, json } from '../_lib/http.js';
 
 export const config = { api: { bodyParser: false } };
 

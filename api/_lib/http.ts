@@ -2,7 +2,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import jwt from 'jsonwebtoken';
 import { parse } from 'cookie';
 import { randomBytes } from 'crypto';
-import { sql, ensureDb } from './db';
+import { sql, ensureDb } from './db.js';
 
 export type User = { id: string; name: string; email: string };
 

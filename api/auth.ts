@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import bcrypt from 'bcryptjs';
-import { sql, ensureDb } from './_lib/db';
-import { auth, clearSession, getUser, json, setSession } from './_lib/http';
+import { sql, ensureDb } from './_lib/db.js';
+import { auth, clearSession, getUser, json, setSession } from './_lib/http.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const action = String(req.query.action || 'me');
