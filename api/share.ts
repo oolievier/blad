@@ -1,0 +1,35 @@
+import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { sql, ensureDb } from './_lib/db';
+import { getUser, json } from './_lib/http';
+
+export const config = { api: { bodyParser: false } };
+
+export default async function handler(req: VercelRequest, res: VercelResponse) {
+  await ensureDb();
+  const id = String(req.query.id || '');
+  const rows = await sql()`SELECT * FROM documents WHERE share_id = ${id} AND visibility = 'public'`;
+  const doc = rows[0] as { id: string; title: string; description: string; visibility: string; created_at: string; blob_url: string } | undefined;
+  if (!doc) return json(res, 404, { error: 'Deze deel-link is niet beschikbaar.' });
+
+  if (String(req.query.action || 'info') === 'file') {
+    try {
+      const upstream = await fetch(doc.blob_url);
+      if (!upstream.ok || !upstream.body) return json(res, 502, { error: 'Kon pdf niet laden.' });
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(doc.title.replace(/\.pdf$/i, '') + '.pdf')}`);
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      // @ts-expect-error Node stream
+      upstream.body.pipe(res);
+    } catch {
+      return json(res, 502, { error: 'Kon pdf niet laden.' });
+    }
+    return;
+  }
+
+  const user = await getUser(req);
+  return json(res, 200, {
+    document: { id: doc.id, title: doc.title, description: doc.description, visibility: doc.visibility, created_at: doc.created_at },
+    canDownload: true,
+    viewer: user?.name || null,
+  });
+}

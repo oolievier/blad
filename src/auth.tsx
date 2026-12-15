@@ -18,7 +18,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refresh = async () => {
     try {
-      const data = await api<{ user: User | null }>('/api/auth/me');
+      const data = await api<{ user: User | null }>('/api/auth?action=me');
       setUser(data.user);
     } catch {
       setUser(null);
@@ -30,7 +30,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => { void refresh(); }, []);
 
   const logout = async () => {
-    await api('/api/auth/logout', { method: 'POST' });
+    await api('/api/auth?action=logout', { method: 'POST' });
     setUser(null);
   };
 

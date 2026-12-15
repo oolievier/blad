@@ -24,7 +24,7 @@ export function Library() {
   const load = async () => {
     setFetching(true); setError('');
     try {
-      const data = await api<{ documents: Document[] }>('/api/documents');
+      const data = await api<{ documents: Document[] }>('/api/documents?action=list');
       setDocs(data.documents);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Kon je boekenkast niet laden.');
@@ -48,7 +48,7 @@ export function Library() {
   const remove = async () => {
     if (!toDelete) return;
     try {
-      await api(`/api/documents/${toDelete.id}`, { method: 'DELETE' });
+      await api(`/api/documents?action=delete&id=${toDelete.id}`, { method: 'DELETE' });
       setDocs((prev) => prev.filter((d) => d.id !== toDelete.id));
       setToDelete(null);
     } catch (err) { setError(err instanceof Error ? err.message : 'Verwijderen mislukt.'); }
@@ -57,7 +57,7 @@ export function Library() {
   const toggleVisibility = async (doc: Document) => {
     const visibility = doc.visibility === 'public' ? 'private' : 'public';
     try {
-      const data = await api<{ document: Document }>(`/api/documents/${doc.id}`, { method: 'PATCH', body: JSON.stringify({ visibility }) });
+      const data = await api<{ document: Document }>(`/api/documents?action=save&id=${doc.id}`, { method: 'PATCH', body: JSON.stringify({ visibility }) });
       setDocs((prev) => prev.map((d) => d.id === doc.id ? data.document : d));
       setToShare((prev) => prev && prev.id === doc.id ? data.document : prev);
     } catch (err) { setError(err instanceof Error ? err.message : 'Wijzigen mislukt.'); }
@@ -66,7 +66,7 @@ export function Library() {
   const addAccess = async () => {
     if (!toShare || !shareEmail.trim()) return;
     try {
-      await api('/api/documents/share', { method: 'POST', body: JSON.stringify({ documentId: toShare.id, email: shareEmail }) });
+      await api('/api/documents?action=share', { method: 'POST', body: JSON.stringify({ documentId: toShare.id, email: shareEmail }) });
       setShareEmail(''); setError('');
     } catch (err) { setError(err instanceof Error ? err.message : 'Delen mislukt.'); }
   };

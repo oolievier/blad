@@ -11,7 +11,7 @@ export function Shared({ shareId }: { shareId: string }) {
 
   useEffect(() => {
     setLoading(true);
-    api<{ document: { title: string; description: string; created_at: string }; viewer: string | null }>(`/api/share/${shareId}`)
+    api<{ document: { title: string; description: string; created_at: string }; viewer: string | null }>(`/api/share?action=info&id=${shareId}`)
       .then((data) => setInfo({ ...data.document, viewer: data.viewer }))
       .catch((err) => setError(err instanceof Error ? err.message : 'Deze link werkt niet.'))
       .finally(() => setLoading(false));
@@ -30,7 +30,7 @@ export function Shared({ shareId }: { shareId: string }) {
         <div className="shared-meta">Toegevoegd op {formatDate(info.created_at)}{info.viewer ? ` · ingelogd als ${info.viewer}` : ''}</div>
         <div className="shared-actions">
           <Button className="big" onClick={() => navigate(`/d/${shareId}/lees`)}><Book size={18} /> Lees de pdf</Button>
-          <a className="btn btn-soft big" href={`/api/share/${shareId}/file`} download><Download size={18} /> Download</a>
+          <a className="btn btn-soft big" href={`/api/share?action=file&id=${shareId}`} download><Download size={18} /> Download</a>
         </div>
       </div>
       <p className="shared-foot">Zelf ook pdf’s rustig lezen? <button onClick={() => navigate('/register')}>Maak je eigen Blad</button></p>

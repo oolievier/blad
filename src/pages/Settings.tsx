@@ -15,7 +15,7 @@ export function Settings() {
   const save = async () => {
     setError(''); setSaved(false);
     try {
-      await api('/api/auth/profile', { method: 'PATCH', body: JSON.stringify({ name }) });
+      await api('/api/auth?action=profile', { method: 'PATCH', body: JSON.stringify({ name }) });
       await refresh(); setSaved(true);
     } catch (err) { setError(err instanceof Error ? err.message : 'Opslaan mislukt.'); }
   };

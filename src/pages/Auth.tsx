@@ -19,7 +19,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
     e.preventDefault();
     setBusy(true); setError('');
     try {
-      await api<{ user: User }>(`/api/auth/${isRegister ? 'register' : 'login'}`, {
+      await api<{ user: User }>(`/api/auth?action=${isRegister ? 'register' : 'login'}`, {
         method: 'POST',
         body: JSON.stringify(isRegister ? { name, email, password } : { email, password }),
       });

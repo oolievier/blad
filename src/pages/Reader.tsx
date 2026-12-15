@@ -27,7 +27,7 @@ export function Reader({ id, shareId }: Props) {
   const [showShare, setShowShare] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  const fileUrl = shareId ? `/api/share/${shareId}/file` : `/api/documents/download?id=${id}`;
+  const fileUrl = shareId ? `/api/share?action=file&id=${shareId}` : `/api/documents/download?id=${id}`;
 
   useEffect(() => {
     let cancelled = false;
@@ -35,8 +35,8 @@ export function Reader({ id, shareId }: Props) {
     (async () => {
       try {
         const source = shareId
-          ? await api<{ document: { id: string; title: string; created_at: string } }>(`/api/share/${shareId}`)
-          : await api<{ document: Document }>(`/api/documents/${id}`);
+          ? await api<{ document: { id: string; title: string; created_at: string } }>(`/api/share?action=info&id=${shareId}`)
+          : await api<{ document: Document }>(`/api/documents?action=get&id=${id}`);
         if (cancelled) return;
         const d = source.document as Document;
         setDoc(d); setTitle(d.title);
@@ -83,7 +83,7 @@ export function Reader({ id, shareId }: Props) {
   useEffect(() => {
     if (!user || !id || !doc) return;
     const timer = setTimeout(() => {
-      void api('/api/documents/progress', { method: 'POST', body: JSON.stringify({ documentId: id, page }) }).catch(() => {});
+      void api('/api/documents?action=progress', { method: 'POST', body: JSON.stringify({ documentId: id, page }) }).catch(() => {});
     }, 800);
     return () => clearTimeout(timer);
   }, [page, id, user, doc]);
@@ -146,7 +146,7 @@ export function Reader({ id, shareId }: Props) {
         <Modal title="Deel deze pdf" onClose={() => setShowShare(false)}>
           <p>Deel-link {doc.visibility === 'public' ? '(openbaar)' : '(alleen jij — zet openbaar om te delen)'}:</p>
           <div className="share-link"><code>{window.location.origin}/d/{doc.share_id}</code><Button variant="soft" onClick={async () => { await navigator.clipboard.writeText(`${window.location.origin}/d/${doc.share_id}`); setCopied(true); setTimeout(() => setCopied(false), 1800); }}>{copied ? 'Gekopieerd' : <Link size={17} />}</Button></div>
-          <div className="share-row"><div><strong>Openbaar</strong><p>Elke persoon met de link kan lezen.</p></div><button className={`switch ${doc.visibility === 'public' ? 'on' : ''}`} onClick={async () => { const data = await api<{ document: Document }>(`/api/documents/${doc.id}`, { method: 'PATCH', body: JSON.stringify({ visibility: doc.visibility === 'public' ? 'private' : 'public' }) }); setDoc(data.document); }} aria-label="Zichtbaarheid wisselen"><span /></button></div>
+          <div className="share-row"><div><strong>Openbaar</strong><p>Elke persoon met de link kan lezen.</p></div><button className={`switch ${doc.visibility === 'public' ? 'on' : ''}`} onClick={async () => { const data = await api<{ document: Document }>(`/api/documents?action=save&id=${doc.id}`, { method: 'PATCH', body: JSON.stringify({ visibility: doc.visibility === 'public' ? 'private' : 'public' }) }); setDoc(data.document); }} aria-label="Zichtbaarheid wisselen"><span /></button></div>
           <p className="tiny">{formatBytes(doc.size_bytes)} · geüpload op {new Date(doc.created_at).toLocaleDateString('nl-NL')}</p>
         </Modal>
       )}
