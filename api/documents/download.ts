@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { sql, ensureDb } from '../_lib/db.js';
 import { getUser, json } from '../_lib/http.js';
+import { streamPdf } from '../_lib/blob.js';
 
 export const config = { api: { bodyParser: false } };
 
@@ -20,13 +21,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!allowed) return json(res, 403, { error: 'Geen toegang tot dit document.' });
 
   try {
-    const upstream = await fetch(doc.blob_url);
-    if (!upstream.ok || !upstream.body) return json(res, 502, { error: 'Kon het bestand niet laden.' });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(doc.title.replace(/\.pdf$/i, '') + '.pdf')}`);
     res.setHeader('Cache-Control', 'private, max-age=3600');
-    // @ts-expect-error Node stream pipe is available in the Node runtime
-    upstream.body.pipe(res);
+    await streamPdf(doc.blob_url, res);
   } catch {
     return json(res, 502, { error: 'Kon het bestand niet laden.' });
   }
