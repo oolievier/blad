@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#3e7c59"/>
+  <g fill="none" stroke="#f7fbf7" stroke-width="20" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M138 142h108c28 0 48 20 48 48v190c-14-16-34-26-58-26H138z" fill="#eef6ef" stroke="#eef6ef"/>
+    <path d="M374 142H266c-28 0-48 20-48 48v190c14-16 34-26 58-26h98z" fill="#dcebdd" stroke="#dcebdd"/>
+    <path d="M138 142h108c28 0 48 20 48 48v190" />
+    <path d="M374 142H266c-28 0-48 20-48 48v190" />
+  </g>
+  <text x="256" y="430" text-anchor="middle" font-family="Georgia,serif" font-size="56" fill="#eef6ef">Blad</text>
+</svg>

@@ -1,19 +1,23 @@
 import { useEffect, useMemo, useState } from 'react';
-import { api } from '../api';
-import type { Document } from '../api';
+import { api, estimateMinutesLeft } from '../api';
+import type { Document, Shelf, ShelfItem, Streak } from '../api';
 import { useAuth } from '../auth';
 import { navigate } from '../router';
 import { Button, Empty, Field, Modal } from '../components/UI';
 import { DocumentCard } from '../components/DocumentCard';
 import { Check, Link, Search, Upload } from '../components/Icons';
 
-type Filter = 'all' | 'mine' | 'public' | 'shared';
+type Filter = 'all' | 'mine' | 'public' | 'shared' | 'shelf';
 
 export function Library() {
   const { user, loading } = useAuth();
   const [docs, setDocs] = useState<Document[]>([]);
+  const [shelves, setShelves] = useState<Shelf[]>([]);
+  const [shelfItems, setShelfItems] = useState<ShelfItem[]>([]);
+  const [streak, setStreak] = useState<Streak | null>(null);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
+  const [activeShelf, setActiveShelf] = useState<string>('');
   const [category, setCategory] = useState('all');
   const [fetching, setFetching] = useState(true);
   const [error, setError] = useState('');
@@ -21,14 +25,21 @@ export function Library() {
   const [toShare, setToShare] = useState<Document | null>(null);
   const [toEdit, setToEdit] = useState<Document | null>(null);
   const [editForm, setEditForm] = useState({ title: '', author: '', category: '', description: '' });
+  const [editCover, setEditCover] = useState<string | null>(null);
   const [shareEmail, setShareEmail] = useState('');
   const [copied, setCopied] = useState(false);
+  const [newShelfName, setNewShelfName] = useState('');
 
   const load = async () => {
     setFetching(true); setError('');
     try {
-      const data = await api<{ documents: Document[] }>('/api/documents?action=list');
+      const data = await api<{ documents: Document[]; shelfItems?: ShelfItem[]; streak?: Streak }>('/api/documents?action=list');
       setDocs(data.documents);
+      setShelfItems(data.shelfItems || []);
+      setStreak(data.streak || null);
+      const shelfData = await api<{ shelves: Shelf[]; items: ShelfItem[] }>('/api/documents?action=shelves');
+      setShelves(shelfData.shelves);
+      setShelfItems(shelfData.items);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Kon je boekenkast niet laden.');
     } finally { setFetching(false); }
@@ -45,12 +56,16 @@ export function Library() {
     const q = query.toLowerCase();
     const matches = d.title.toLowerCase().includes(q) || d.description.toLowerCase().includes(q) || (d.author||'').toLowerCase().includes(q) || (d.category||'').toLowerCase().includes(q);
     if (!matches) return false;
-    if (filter === 'mine') return !d.shared_with_me;
-    if (filter === 'public') return d.visibility === 'public';
-    if (filter === 'shared') return d.shared_with_me;
+    if (filter === 'mine' && d.shared_with_me) return false;
+    if (filter === 'public' && d.visibility !== 'public') return false;
+    if (filter === 'shared' && !d.shared_with_me) return false;
+    if (filter === 'shelf' && activeShelf) {
+      const inShelf = shelfItems.some((si) => si.shelf_id === activeShelf && si.document_id === d.id);
+      if (!inShelf) return false;
+    }
     if (category !== 'all' && d.category !== category) return false;
-    return category === 'all' ? true : d.category === category;
-  }), [docs, query, filter, category]);
+    return true;
+  }), [docs, query, filter, category, activeShelf, shelfItems]);
 
   const remove = async () => {
     if (!toDelete) return;
@@ -64,6 +79,20 @@ export function Library() {
   const openEdit = (doc: Document) => {
     setToEdit(doc);
     setEditForm({ title: doc.title, author: doc.author || '', category: doc.category || '', description: doc.description || '' });
+  };
+
+  const addShelf = async () => {
+    const name = newShelfName.trim();
+    if (!name) return;
+    const data = await api<{ shelf: Shelf }>('/api/documents?action=shelves', { method: 'POST', body: JSON.stringify({ name }) });
+    setShelves((p) => [...p, data.shelf]);
+    setNewShelfName('');
+  };
+
+  const toggleShelfItem = async (docId: string, shelfId: string) => {
+    const has = shelfItems.some((i) => i.shelf_id === shelfId && i.document_id === docId);
+    await api('/api/documents?action=shelf-item', { method: 'POST', body: JSON.stringify({ shelfId, documentId: docId, add: !has }) });
+    setShelfItems((prev) => has ? prev.filter((i) => !(i.shelf_id === shelfId && i.document_id === docId)) : [...prev, { shelf_id: shelfId, document_id: docId }]);
   };
 
   const saveEdit = async () => {
@@ -116,6 +145,10 @@ export function Library() {
           ))}
         </div>
       </div>
+      <div className="shelf-create">
+        <input value={newShelfName} onChange={(e) => setNewShelfName(e.target.value)} placeholder="Nieuwe plank (bijv. Studie)" />
+        <Button variant="soft" onClick={() => void addShelf()}>Plank toevoegen</Button>
+      </div>
       {categories.length > 2 && (
         <div className="category-chips">
           {categories.map((c) => <button key={c} className={`chip ${category === c ? 'active' : ''}`} onClick={() => setCategory(c)}>{c === 'all' ? 'Alle categorieën' : c}</button>)}
@@ -127,7 +160,7 @@ export function Library() {
       {visible.length === 0 ? (
         <Empty title={docs.length ? 'Niets gevonden' : 'Je boekenkast is nog leeg'} body={docs.length ? 'Probeer een andere zoekterm of filter.' : 'Upload je eerste pdf. Daarna staat hij hier klaar om te lezen.'} action={!docs.length && <Button onClick={() => navigate('/app/upload')}><Upload size={17} /> Upload je eerste pdf</Button>} />
       ) : (
-        <div className="doc-grid">{visible.map((doc) => <DocumentCard key={doc.id} doc={doc} onDelete={setToDelete} onShare={(d) => { setToShare(d); setCopied(false); }} onEdit={openEdit} />)}</div>
+        <div className="doc-grid">{visible.map((doc) => <DocumentCard key={doc.id} doc={doc} onDelete={setToDelete} onShare={(d) => { setToShare(d); setCopied(false); }} onEdit={openEdit} onFilterAuthor={(v)=>{setQuery(v);}} onFilterCategory={(v)=>{setCategory(v);}} />)}</div>
       )}
 
       {toDelete && (
@@ -147,11 +180,26 @@ export function Library() {
             <div><span>Deel-link</span><code>{window.location.origin}/d/{toShare.share_id}</code></div>
             <Button variant="soft" onClick={() => void copyLink()}>{copied ? <Check size={17} /> : <Link size={17} />}{copied ? 'Gekopieerd' : 'Kopieer'}</Button>
           </div>
+          <div className="share-link">
+            <div><span>Link naar huidige pagina</span><code>{window.location.origin}/d/{toShare.share_id}/lees?page={toShare.last_page || 1}</code></div>
+            <Button variant="soft" onClick={() => { void navigator.clipboard.writeText(`${window.location.origin}/d/${toShare.share_id}/lees?page=${toShare.last_page || 1}`); setCopied(true); }}>Kopieer paginalink</Button>
+          </div>
           <div className="share-user">
             <strong>Deel met een gebruiker</strong>
-            <p>De persoon ziet de pdf in ‘Gedeeld met mij’. Let op: de link werkt alleen als het document openbaar is.</p>
+            <p>De persoon ziet de pdf in ‘Gedeeld met mij’. Openbare link nodig om mee te lezen zonder account.</p>
             <div className="inline-form"><input value={shareEmail} onChange={(e) => setShareEmail(e.target.value)} placeholder="E-mailadres" type="email" /><Button variant="soft" onClick={() => void addAccess()}>Toevoegen</Button></div>
           </div>
+          {shelves.length > 0 && (
+            <div className="share-user">
+              <strong>Op planken</strong>
+              <div className="shelf-pick-list">
+                {shelves.map((s) => {
+                  const has = shelfItems.some((i) => i.shelf_id === s.id && i.document_id === toShare.id);
+                  return <label key={s.id} className="shelf-pick"><input type="checkbox" checked={has} onChange={() => void toggleShelfItem(toShare.id, s.id)} /> {s.name}</label>;
+                })}
+              </div>
+            </div>
+          )}
           {error && <div className="form-error">{error}</div>}
         </Modal>
       )}

@@ -1,21 +1,51 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as pdfjs from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { api, formatBytes } from '../api';
-import type { Document } from '../api';
+import { api } from '../api';
+import type { Bookmark, Document, Highlight } from '../api';
 import { useAuth } from '../auth';
 import { navigate } from '../router';
 import { Button, Modal } from '../components/UI';
-import { Book, ChevronLeft, ChevronRight, Close, Download, Link, Minus, Plus, Share } from '../components/Icons';
+import { Book, ChevronLeft, ChevronRight, Close, Download, Link, Minus, Plus, Search, Share } from '../components/Icons';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
 type Props = { id?: string; shareId?: string };
+type Mode = 'white' | 'warm' | 'night' | 'book';
+type OutlineItem = { title: string; page: number; items?: OutlineItem[] };
+
+function getPageFromUrl() {
+  const p = Number(new URLSearchParams(window.location.search).get('page'));
+  return Number.isFinite(p) && p >= 1 ? Math.round(p) : null;
+}
+
+async function getOutlineItems(pdf: pdfjs.PDFDocumentProxy): Promise<OutlineItem[]> {
+  const outline = await pdf.getOutline();
+  if (!outline) return [];
+  const mapItem = async (item: { title: string; dest: unknown; items?: unknown[] }): Promise<OutlineItem | null> => {
+    try {
+      let dest = item.dest;
+      if (typeof dest === 'string') dest = await pdf.getDestination(dest);
+      const ref = Array.isArray(dest) ? (dest[0] as { num?: number; gen?: number }) : null;
+      let page = 1;
+      if (ref && typeof ref === 'object') {
+        // @ts-expect-error pdfjs internal ref typing
+        page = ((await pdf.getPageIndex(ref)) as number) + 1;
+      }
+      const children = Array.isArray(item.items) ? (await Promise.all(item.items.map((c) => mapItem(c as { title: string; dest: unknown; items?: unknown[] })))).filter(Boolean) as OutlineItem[] : [];
+      return { title: item.title || 'Sectie', page, items: children };
+    } catch { return null; }
+  };
+  return (await Promise.all(outline.map((i) => mapItem(i as { title: string; dest: unknown; items?: unknown[] })))).filter(Boolean) as OutlineItem[];
+}
 
 export function Reader({ id, shareId }: Props) {
   const { user } = useAuth();
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const renderTask = useRef<{ cancel: () => void } | null>(null);
+  const canvasRef2 = useRef<HTMLCanvasElement>(null);
+  const textLayerRef = useRef<HTMLDivElement>(null);
+  const renderTask = useRef<{ cancel: () => void; promise: Promise<unknown> } | null>(null);
+  const renderTask2 = useRef<{ cancel: () => void; promise: Promise<unknown> } | null>(null);
   const [doc, setDoc] = useState<Document | null>(null);
   const [title, setTitle] = useState('');
   const [pdf, setPdf] = useState<pdfjs.PDFDocumentProxy | null>(null);
@@ -26,128 +56,371 @@ export function Reader({ id, shareId }: Props) {
   const [focus, setFocus] = useState(false);
   const [showShare, setShowShare] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [mode, setMode] = useState<Mode>(() => (localStorage.getItem('blad-mode') as Mode) || 'white');
+  const [panel, setPanel] = useState<'outline' | 'bookmarks' | 'highlights' | null>(null);
+  const [outline, setOutline] = useState<OutlineItem[]>([]);
+  const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
+  const [highlights, setHighlights] = useState<Highlight[]>([]);
+  const [showSearch, setShowSearch] = useState(false);
+  const [search, setSearch] = useState('');
+  const [searchHits, setSearchHits] = useState<number[]>([]);
+  const [searchIndex, setSearchIndex] = useState(0);
+  const [showHelp, setShowHelp] = useState(false);
+  const [note, setNote] = useState('');
+  const [markPos, setMarkPos] = useState<{ x: number; y: number; text: string; rects: { left: number; top: number; width: number; height: number }[] } | null>(null);
+  const pageTexts = useRef<Map<number, string>>(new Map());
+  const initialPage = useRef<number | null>(getPageFromUrl());
 
-  const fileUrl = shareId ? `/api/share?action=file&id=${shareId}` : `/api/documents/download?id=${id}`;
+  const pageUrl = shareId ? `/api/share?action=file&id=${shareId}` : `/api/documents/download?id=${id}`;
+
+  useEffect(() => { localStorage.setItem('blad-mode', mode); }, [mode]);
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true); setError('');
     (async () => {
+      setLoading(true); setError('');
       try {
-        const source = shareId
-          ? await api<{ document: { id: string; title: string; created_at: string } }>(`/api/share?action=info&id=${shareId}`)
-          : await api<{ document: Document }>(`/api/documents?action=get&id=${id}`);
-        if (cancelled) return;
-        const d = source.document as Document;
-        setDoc(d); setTitle(d.title);
-        setPage(d.progress_page || d.last_page || 1);
-        const task = pdfjs.getDocument({ url: fileUrl, withCredentials: true });
+        if (shareId) {
+          const data = await api<{ document: { title: string } }>(`/api/share?action=info&id=${shareId}`);
+          if (!cancelled) {
+            setTitle(data.document.title);
+            if (initialPage.current) setPage(initialPage.current);
+          }
+        } else if (id) {
+          const data = await api<{ document: Document }>(`/api/documents?action=get&id=${id}`);
+          if (!cancelled) { setDoc(data.document); setTitle(data.document.title); setPage(initialPage.current || data.document.progress_page || data.document.last_page || 1); }
+        }
+        const task = pdfjs.getDocument({ url: pageUrl, withCredentials: true });
         const loaded = await task.promise;
-        if (cancelled) { void loaded.destroy(); return; }
+        if (cancelled) return;
         setPdf(loaded);
+        getOutlineItems(loaded).then(setOutline).catch(() => {});
+        if (id && user) {
+          api<{ bookmarks: Bookmark[] }>(`/api/documents?action=bookmarks&id=${id}`).then((d) => !cancelled && setBookmarks(d.bookmarks)).catch(() => {});
+          api<{ highlights: Highlight[] }>(`/api/documents?action=highlights&id=${id}`).then((d) => !cancelled && setHighlights(d.highlights)).catch(() => {});
+        }
       } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'Kon de pdf niet openen.');
+        if (!cancelled) setError(err instanceof Error ? err.message : 'Kon deze pdf niet laden.');
       } finally { if (!cancelled) setLoading(false); }
     })();
     return () => { cancelled = true; };
-  }, [id, shareId, fileUrl]);
+  }, [id, shareId, pageUrl, user]);
+
+  const doRender = async (p: number, canvas: HTMLCanvasElement | null, taskRef: typeof renderTask) => {
+    if (!pdf || !canvas) return;
+    const pdfPage = await pdf.getPage(p);
+    const viewport = pdfPage.getViewport({ scale });
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    canvas.width = Math.floor(viewport.width);
+    canvas.height = Math.floor(viewport.height);
+    canvas.style.width = `${Math.floor(viewport.width)}px`;
+    canvas.style.height = `${Math.floor(viewport.height)}px`;
+    taskRef.current?.cancel();
+    const task = pdfPage.render({ canvasContext: context, viewport });
+    taskRef.current = task as unknown as { cancel: () => void; promise: Promise<unknown> };
+    try { await task.promise; } catch { /* cancelled */ }
+  };
 
   useEffect(() => {
-    if (!pdf || !canvasRef.current) return;
     let cancelled = false;
     (async () => {
-      renderTask.current?.cancel();
-      try {
-        const p = await pdf.getPage(page);
-        if (cancelled) return;
-        const viewport = p.getViewport({ scale });
-        const canvas = canvasRef.current!;
-        const context = canvas.getContext('2d');
-        if (!context) return;
-        const ratio = window.devicePixelRatio || 1;
-        canvas.width = viewport.width * ratio;
-        canvas.height = viewport.height * ratio;
-        canvas.style.width = `${viewport.width}px`;
-        canvas.style.height = `${viewport.height}px`;
-        context.scale(ratio, ratio);
-        const task = p.render({ canvasContext: context, viewport });
-        renderTask.current = task as unknown as { cancel: () => void };
-        await task.promise;
-      } catch {
-        // rendering geannuleerd door pagina-/zoomwissel
+      if (!pdf) return;
+      const p = Math.min(page, pdf.numPages);
+      await doRender(p, canvasRef.current, renderTask);
+      if (mode === 'book' && p + 1 <= pdf.numPages && !cancelled) {
+        await doRender(p + 1, canvasRef2.current, renderTask2);
+      }
+      // text layer for selection/highlighting
+      if (textLayerRef.current && !cancelled) {
+        const pdfPage = await pdf.getPage(p);
+        const viewport = pdfPage.getViewport({ scale });
+        const container = textLayerRef.current;
+        container.innerHTML = '';
+        container.style.width = `${Math.floor(viewport.width)}px`;
+        container.style.height = `${Math.floor(viewport.height)}px`;
+        const textContent = await pdfPage.getTextContent();
+        const items = textContent.items as Array<{ str: string; transform: number[]; width: number; height: number; dir?: string; fontName?: string }>;
+        for (const item of items) {
+          if (!item.str) continue;
+          const span = document.createElement('span');
+          const tx = pdfjs.Util.transform(viewport.transform, item.transform);
+          const fontHeight = Math.hypot(tx[2], tx[3]);
+          const angle = Math.atan2(tx[1], tx[0]);
+          span.textContent = item.str;
+          span.style.position = 'absolute';
+          span.style.left = `${tx[4]}px`;
+          span.style.top = `${tx[5] - fontHeight}px`;
+          span.style.fontSize = `${fontHeight}px`;
+          span.style.fontFamily = 'sans-serif';
+          span.style.transformOrigin = '0% 0%';
+          span.style.transform = `rotate(${angle}rad)`;
+          span.style.whiteSpace = 'pre';
+          span.style.color = 'transparent';
+          span.style.cursor = 'text';
+          span.style.lineHeight = '1';
+          container.appendChild(span);
+        }
       }
     })();
-    return () => { cancelled = true; };
-  }, [pdf, page, scale]);
+    return () => { cancelled = true; taskRefCancel(renderTask); taskRefCancel(renderTask2); };
+  }, [pdf, page, scale, mode]);
+
+  function taskRefCancel(ref: typeof renderTask) { try { ref.current?.cancel(); } catch { /* */ } }
 
   useEffect(() => {
-    if (!user || !id || !doc) return;
+    if (!id || !user || !pdf) return;
     const timer = setTimeout(() => {
-      void api('/api/documents?action=progress', { method: 'POST', body: JSON.stringify({ documentId: id, page }) }).catch(() => {});
-    }, 800);
+      void api(`/api/documents?action=progress`, { method: 'POST', body: JSON.stringify({ documentId: id, page, pageCount: pdf.numPages }) }).catch(() => {});
+    }, 500);
     return () => clearTimeout(timer);
-  }, [page, id, user, doc]);
+  }, [id, user, page, pdf]);
+
+  // build page text index lazily for search
+  const ensurePageText = async (p: number) => {
+    if (!pdf || pageTexts.current.has(p)) return pageTexts.current.get(p) || '';
+    const pg = await pdf.getPage(p);
+    const content = await pg.getTextContent();
+    const text = content.items.map((it) => ('str' in it ? it.str : '')).join(' ');
+    pageTexts.current.set(p, text);
+    return text;
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      if (!pdf || !search.trim()) { setSearchHits([]); setSearchIndex(0); return; }
+      const q = search.toLowerCase();
+      const hits: number[] = [];
+      for (let p = 1; p <= pdf.numPages; p++) {
+        const t = (await ensurePageText(p)).toLowerCase();
+        if (t.includes(q)) hits.push(p);
+      }
+      if (!cancelled) { setSearchHits(hits); setSearchIndex(0); if (hits.length) setPage(hits[0]); }
+    })();
+    return () => { cancelled = true; };
+  }, [search, pdf]);
+
+  const goSearch = (dir: 1 | -1) => {
+    if (!searchHits.length) return;
+    const next = (searchIndex + dir + searchHits.length) % searchHits.length;
+    setSearchIndex(next);
+    setPage(searchHits[next]);
+  };
+
+  const isBookmarked = useMemo(() => bookmarks.some((b) => b.page_number === page), [bookmarks, page]);
+
+  const toggleBookmark = async () => {
+    if (!id || !user) return;
+    const existing = bookmarks.find((b) => b.page_number === page);
+    if (existing) {
+      await api(`/api/documents?action=bookmarks&id=${id}&bookmarkId=${existing.id}`, { method: 'DELETE' });
+      setBookmarks((prev) => prev.filter((b) => b.id !== existing.id));
+    } else {
+      const data = await api<{ bookmark: Bookmark }>(`/api/documents?action=bookmarks&id=${id}`, { method: 'POST', body: JSON.stringify({ pageNumber: page, note }) });
+      setBookmarks((prev) => [...prev.filter((b) => b.page_number !== page), data.bookmark].sort((a,b)=>a.page_number-b.page_number));
+      setNote('');
+    }
+  };
+
+  const addHighlight = async () => {
+    if (!id || !user || !markPos) return;
+    const data = await api<{ highlight: Highlight }>(`/api/documents?action=highlights&id=${id}`, {
+      method: 'POST',
+      body: JSON.stringify({ pageNumber: page, selectedText: markPos.text, rects: markPos.rects, color: '#cfe3d5' }),
+    });
+    setHighlights((prev) => [...prev, data.highlight]);
+    window.getSelection()?.removeAllRanges();
+    setMarkPos(null);
+  };
+
+  const removeHighlight = async (h: Highlight) => {
+    if (!id) return;
+    await api(`/api/documents?action=highlights&id=${id}&highlightId=${h.id}`, { method: 'DELETE' });
+    setHighlights((prev) => prev.filter((x) => x.id !== h.id));
+  };
+
+  const onMouseUp = () => {
+    if (!id || !user) return;
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !textLayerRef.current) { setMarkPos(null); return; }
+    const text = sel.toString().trim();
+    if (!text) { setMarkPos(null); return; }
+    const range = sel.getRangeAt(0);
+    const containerRect = textLayerRef.current.getBoundingClientRect();
+    const rects = Array.from(range.getClientRects()).map((r) => ({
+      left: ((r.left - containerRect.left) / containerRect.width) * 100,
+      top: ((r.top - containerRect.top) / containerRect.height) * 100,
+      width: (r.width / containerRect.width) * 100,
+      height: (r.height / containerRect.height) * 100,
+    })).filter((r) => r.width > 0 && r.height > 0);
+    if (!rects.length) { setMarkPos(null); return; }
+    const last = rects[rects.length - 1];
+    setMarkPos({ x: last.left + last.width / 2, y: last.top, text: text.slice(0, 500), rects });
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && focus) setFocus(false);
-      if (!pdf) return;
-      if (e.key === 'ArrowRight' && page < pdf.numPages) setPage((p) => Math.min(p + 1, pdf.numPages));
-      if (e.key === 'ArrowLeft' && page > 1) setPage((p) => Math.max(p - 1, 1));
+      const target = e.target as HTMLElement;
+      if (target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); setShowSearch(true); return; }
+      if (e.key === 'ArrowRight') setPage((p) => Math.min(pdf?.numPages || p, p + (mode === 'book' ? 2 : 1)));
+      if (e.key === 'ArrowLeft') setPage((p) => Math.max(1, p - (mode === 'book' ? 2 : 1)));
+      if (e.key === '+' || e.key === '=') setScale((s) => Math.min(2.8, +(s + 0.1).toFixed(2)));
+      if (e.key === '-') setScale((s) => Math.max(0.7, +(s - 0.1).toFixed(2)));
+      if (e.key.toLowerCase() === 'f' && !e.ctrlKey && !e.metaKey) setFocus((v) => !v);
+      if (e.key.toLowerCase() === 'b') void toggleBookmark();
+      if (e.key === 'Escape') { setShowSearch(false); setFocus(false); setShowHelp(false); setShowShare(false); setMarkPos(null); }
+      if (e.key === '?') setShowHelp(true);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [pdf, page, focus]);
+  }, [pdf, mode, isBookmarked, id, user, page]);
+
+  const copyPageLink = async (withPage: boolean) => {
+    const base = shareId ? `${window.location.origin}/d/${shareId}/lees` : `${window.location.origin}/app/lees/${id}`;
+    const url = withPage ? `${base}?page=${page}` : base;
+    await navigator.clipboard.writeText(url);
+    setCopied(true); setTimeout(() => setCopied(false), 2000);
+  };
+
+  const pageHighlights = highlights.filter((h) => h.page_number === page);
 
   const back = () => navigate(shareId ? `/d/${shareId}` : '/app');
 
-  if (error) return <main className="reader-page"><div className="reader-error"><h1>Oeps.</h1><p>{error}</p><Button onClick={() => navigate('/app')}>Terug naar mijn boekenkast</Button></div></main>;
+  if (error) return <main className="reader-error"><p>{error}</p><Button onClick={back}>Terug</Button></main>;
 
   return (
-    <main className={`reader-page ${focus ? 'focus' : ''}`}>
+    <main className={`reader ${focus ? 'focus' : ''}`}>
       {!focus && (
-        <header className="reader-bar">
-          <button className="reader-back" onClick={back}><ChevronLeft size={18} /> {shareId ? 'Terug' : 'Boekenkast'}</button>
-          <div className="reader-title"><Book size={17} /><span>{title}</span></div>
-          <div className="reader-tools">
-            {!shareId && <button className="icon-btn" title="Delen" onClick={() => setShowShare(true)}><Share size={18} /></button>}
-            <a className="icon-btn" title="Downloaden" href={fileUrl} download><Download size={18} /></a>
-            <button className="btn btn-soft small" onClick={() => setFocus(true)}>Leesmodus</button>
+        <div className="reader-topbar">
+          <div className="left">
+            <button className="icon-btn" onClick={back} title="Terug"><Close size={20} /></button>
+            <button className="icon-btn" onClick={() => setPanel((p) => p ? null : 'outline')} title="Zijpaneel"><Book size={20} /></button>
+            <div className="reader-title">
+              <span>Blad</span>
+              <strong>{title || 'Document laden…'}</strong>
+            </div>
           </div>
-        </header>
+          <div className="right">
+            <div className="mode-switch">
+              {([['white','Helder'],['warm','Warm'],['night','Nacht'],['book','Boek']] as [Mode,string][]).map(([m,label]) => (
+                <button key={m} className={mode===m?'active':''} onClick={() => setMode(m)}>{label}</button>
+              ))}
+            </div>
+            <button className="icon-btn" onClick={() => setShowSearch((v)=>!v)} title="Zoeken (Ctrl/Cmd+F)"><Search size={18} /></button>
+            {id && user && <button className={`icon-btn ${isBookmarked ? 'active-mark' : ''}`} onClick={() => void toggleBookmark()} title="Bladwijzer (B)">🔖</button>}
+            <button className="icon-btn" onClick={() => setScale((s) => Math.max(0.7, +(s - 0.1).toFixed(2)))} title="Uitzoomen (-)"><Minus size={18} /></button>
+            <span className="zoom">{Math.round(scale * 100)}%</span>
+            <button className="icon-btn" onClick={() => setScale((s) => Math.min(2.8, +(s + 0.1).toFixed(2)))} title="Inzoomen (+)"><Plus size={18} /></button>
+            <a className="icon-btn" href={pageUrl} download title="Downloaden"><Download size={18} /></a>
+            <Button variant="soft" onClick={() => { setShowShare(true); setCopied(false); }}><Share size={16} /> Delen</Button>
+          </div>
+        </div>
       )}
 
-      {focus && <button className="exit-focus" onClick={() => setFocus(false)}><Close size={17} /> Leesmodus sluiten</button>}
+      {showSearch && !focus && (
+        <div className="search-bar">
+          <input autoFocus value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Zoek in dit document…" onKeyDown={(e) => { if (e.key === 'Enter') goSearch(e.shiftKey ? -1 : 1); if (e.key === 'Escape') setShowSearch(false); }} />
+          <span className="search-meta">{searchHits.length ? `${searchIndex + 1} van ${searchHits.length}` : (search ? '0 resultaten' : '')}</span>
+          <Button variant="soft" onClick={() => goSearch(-1)}>Vorige</Button>
+          <Button variant="soft" onClick={() => goSearch(1)}>Volgende</Button>
+        </div>
+      )}
 
-      <div className="reader-stage">
-        {loading ? (
-          <div className="reader-loading"><div className="spinner" /><p>Blad opent je pdf…</p></div>
-        ) : (
-          <>
-            <div className="pdf-page"><canvas ref={canvasRef} /></div>
-            {pdf && (
-              <div className="page-float">
-                <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1} aria-label="Vorige pagina"><ChevronLeft size={18} /></button>
-                <span>{page} / {pdf.numPages}</span>
-                <button onClick={() => setPage((p) => Math.min(pdf.numPages, p + 1))} disabled={page >= pdf.numPages} aria-label="Volgende pagina"><ChevronRight size={18} /></button>
-                <i />
-                <button onClick={() => setScale((s) => Math.max(0.6, +(s - 0.15).toFixed(2)))} aria-label="Uitzoomen"><Minus size={17} /></button>
-                <span>{Math.round(scale * 100)}%</span>
-                <button onClick={() => setScale((s) => Math.min(2.5, +(s + 0.15).toFixed(2)))} aria-label="Inzoomen"><Plus size={17} /></button>
-                <i />
-                <button className="fit" onClick={() => setScale(1.25)}>Passend</button>
+      <div className={`reader-shell ${panel && !focus ? '' : 'panel-closed'}`}>
+        {panel && !focus && (
+          <aside className="reader-side">
+            <div className="reader-side-head">
+              {(['outline','bookmarks','highlights'] as const).map((t) => (
+                <button key={t} className={`side-tab ${panel===t?'active':''}`} onClick={() => setPanel(t)}>{t === 'outline' ? 'Inhoud' : t === 'bookmarks' ? 'Bladwijzers' : 'Markeringen'}</button>
+              ))}
+            </div>
+            {panel === 'outline' && (
+              <div className="side-list">
+                {outline.length ? outline.map((o, i) => (
+                  <button key={i} className="side-item" onClick={() => setPage(o.page)}><span>{o.title}</span><small>p. {o.page}</small></button>
+                )) : <p className="side-empty">Geen inhoudsopgave gevonden in deze pdf.</p>}
               </div>
             )}
-          </>
+            {panel === 'bookmarks' && (
+              <div className="side-list">
+                {id && user && <div className="side-note-add"><input className="note-input" value={note} onChange={(e)=>setNote(e.target.value)} placeholder="Korte notitie (optioneel)" /><Button variant="soft" onClick={() => void toggleBookmark()}>{isBookmarked ? 'Bladwijzer verwijderen' : `Bladwijzer op p. ${page}`}</Button></div>}
+                {bookmarks.length ? bookmarks.map((b) => (
+                  <button key={b.id} className="side-item" onClick={() => setPage(b.page_number)}><span>Pagina {b.page_number}</span><small>{b.note || 'Geen notitie'}</small></button>
+                )) : <p className="side-empty">Nog geen bladwijzers. Druk op B of gebruik de knop.</p>}
+              </div>
+            )}
+            {panel === 'highlights' && (
+              <div className="side-list">
+                {highlights.length ? highlights.map((h) => (
+                  <div key={h.id} className="side-item">
+                    <button className="side-item-main" onClick={() => setPage(h.page_number)}><span>“{h.selected_text.slice(0, 80)}{h.selected_text.length>80?'…':''}”</span><small>p. {h.page_number}</small></button>
+                    <button className="icon-btn danger" onClick={() => void removeHighlight(h)} title="Verwijderen">×</button>
+                  </div>
+                )) : <p className="side-empty">Selecteer tekst in de pdf en klik op “Markeren”.</p>}
+              </div>
+            )}
+          </aside>
         )}
+
+        <div className="reader-main">
+          <div className={`reader-stage theme-${mode}`}>
+            {loading && <div className="loading light">Pdf laden…</div>}
+            <div className={`page-wrap ${mode === 'book' ? 'book' : ''}`}>
+              <div className="page-container" style={{ position: 'relative' }}>
+                <canvas ref={canvasRef} className="reader-page" />
+                <div ref={textLayerRef} className="textLayer" onMouseUp={onMouseUp} />
+                <div className="highlight-layer">
+                  {pageHighlights.map((h) => {
+                    let rects: {left:number;top:number;width:number;height:number}[] = [];
+                    try { rects = JSON.parse(h.rects_json); } catch { rects = []; }
+                    return rects.map((r, i) => <span key={h.id + i} className="highlight-rect" style={{ left: `${r.left}%`, top: `${r.top}%`, width: `${r.width}%`, height: `${r.height}%` }} />);
+                  })}
+                </div>
+                {markPos && <button className="mark-btn" style={{ left: `${markPos.x}%`, top: `${markPos.y}%` }} onMouseDown={(e) => e.preventDefault()} onClick={() => void addHighlight()}>Markeren</button>}
+              </div>
+              {mode === 'book' && pdf && page + 1 <= pdf.numPages && (
+                <div className="page-container" style={{ position: 'relative' }}>
+                  <canvas ref={canvasRef2} className="reader-page" />
+                </div>
+              )}
+            </div>
+          </div>
+
+          {!focus && pdf && (
+            <div className="reader-bottombar">
+              <button className="icon-btn" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - (mode==='book'?2:1)))}><ChevronLeft size={20} /></button>
+              <div className="page-indicator"><span>Pagina</span><input type="number" min={1} max={pdf.numPages} value={page} onChange={(e) => setPage(Math.min(pdf.numPages, Math.max(1, Number(e.target.value) || 1)))} /><span>van {pdf.numPages}</span></div>
+              <button className="icon-btn" disabled={page >= pdf.numPages} onClick={() => setPage((p) => Math.min(pdf.numPages, p + (mode==='book'?2:1)))}><ChevronRight size={20} /></button>
+            </div>
+          )}
+        </div>
       </div>
 
-      {showShare && doc && (
-        <Modal title="Deel deze pdf" onClose={() => setShowShare(false)}>
-          <p>Deel-link {doc.visibility === 'public' ? '(openbaar)' : '(alleen jij — zet openbaar om te delen)'}:</p>
-          <div className="share-link"><code>{window.location.origin}/d/{doc.share_id}</code><Button variant="soft" onClick={async () => { await navigator.clipboard.writeText(`${window.location.origin}/d/${doc.share_id}`); setCopied(true); setTimeout(() => setCopied(false), 1800); }}>{copied ? 'Gekopieerd' : <Link size={17} />}</Button></div>
-          <div className="share-row"><div><strong>Openbaar</strong><p>Elke persoon met de link kan lezen.</p></div><button className={`switch ${doc.visibility === 'public' ? 'on' : ''}`} onClick={async () => { const data = await api<{ document: Document }>(`/api/documents?action=save&id=${doc.id}`, { method: 'PATCH', body: JSON.stringify({ visibility: doc.visibility === 'public' ? 'private' : 'public' }) }); setDoc(data.document); }} aria-label="Zichtbaarheid wisselen"><span /></button></div>
-          <p className="tiny">{formatBytes(doc.size_bytes)} · geüpload op {new Date(doc.created_at).toLocaleDateString('nl-NL')}</p>
+      {focus && <button className="focus-exit" onClick={() => setFocus(false)}>Focusmodus · Esc om te sluiten</button>}
+
+      {showShare && (
+        <Modal title="Deel dit document" onClose={() => setShowShare(false)}>
+          <p className="muted">Kopieer een link naar het document of naar de huidige pagina.</p>
+          <div className="share-link">
+            <div><span>Documentlink</span><code>{shareId ? `${window.location.origin}/d/${shareId}/lees` : `${window.location.origin}/app/lees/${id}`}</code></div>
+            <Button variant="soft" onClick={() => void copyPageLink(false)}>{copied ? 'Gekopieerd' : 'Kopieer'}</Button>
+          </div>
+          <div className="share-link">
+            <div><span>Link naar pagina {page}</span><code>{(shareId ? `${window.location.origin}/d/${shareId}/lees` : `${window.location.origin}/app/lees/${id}`)}?page=${page}</code></div>
+            <Button variant="soft" onClick={() => void copyPageLink(true)}><Link size={16} /> Kopieer paginalink</Button>
+          </div>
+        </Modal>
+      )}
+
+      {showHelp && (
+        <Modal title="Sneltoetsen" onClose={() => setShowHelp(false)}>
+          <div className="shortcuts">
+            {[['← / →','Vorige / volgende pagina'],['+ / -','In- / uitzoomen'],['F','Focusmodus aan/uit'],['B','Bladwijzer op huidige pagina'],['Ctrl/Cmd + F','Zoeken in pdf'],['Esc','Sluiten / focus uit'],['?','Deze hulp']].map(([k,v]) => (
+              <div key={k} className="shortcut-row"><kbd>{k}</kbd><span>{v}</span></div>
+            ))}
+          </div>
         </Modal>
       )}
     </main>

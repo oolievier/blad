@@ -44,6 +44,12 @@ export async function getUser(req: VercelRequest): Promise<User | null> {
   }
 }
 
+export function getParam(req: VercelRequest, key: string): string {
+  const value = req.query[key];
+  if (Array.isArray(value)) return String(value[0] || '');
+  return value === undefined ? '' : String(value);
+}
+
 export async function auth(req: VercelRequest, res: VercelResponse): Promise<User | null> {
   const user = await getUser(req);
   if (!user) {
@@ -55,4 +61,29 @@ export async function auth(req: VercelRequest, res: VercelResponse): Promise<Use
 
 export function randomShareId() {
   return randomBytes(12).toString('base64url');
+}
+
+export async function canReadDocument(documentId: string, userId: string | null) {
+  const rows = await sql()`
+    SELECT d.id, d.owner_id, d.visibility, d.share_id, d.title, d.description, d.category, d.author, d.blob_url, d.blob_pathname,
+           d.cover_blob_url, d.cover_blob_pathname, d.cover_type, d.page_count, d.last_page, d.size_bytes, d.created_at, d.updated_at
+    FROM documents d WHERE d.id = ${documentId} LIMIT 1
+  `;
+  const doc = rows[0] as Record<string, unknown> | undefined;
+  if (!doc) return { doc: null as null, allowed: false };
+  if (doc.visibility === 'public') return { doc, allowed: true };
+  if (!userId) return { doc, allowed: false };
+  if (doc.owner_id === userId) return { doc, allowed: true };
+  const access = await sql()`SELECT 1 FROM document_access WHERE document_id = ${documentId} AND user_id = ${userId} LIMIT 1`;
+  return { doc, allowed: access.length > 0 };
+}
+
+export function todayDate() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+export function addDays(date: string, days: number) {
+  const d = new Date(date + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
 }
