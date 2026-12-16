@@ -308,6 +308,11 @@ p { margin: 0; }
 .cover-preview { width: 100%; max-width: 240px; margin-bottom: 12px; }
 .cover-picker-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .small { font-size: 12px; }
+.edit-grid { display: grid; grid-template-columns: 1.4fr .9fr; gap: 22px; align-items: start; }
+.cover-leaf { position: absolute; right: 10px; bottom: 10px; font-size: 22px; opacity: .9; z-index: 2; }
+.doc-cover-lines i { background: rgba(62,124,89,.12); }
+.nature-banner { display:flex; gap:10px; align-items:center; color:var(--green-dark); font-size:13px; margin-top:8px; }
+@media (max-width: 850px) { .edit-grid { grid-template-columns: 1fr; } }
 
 /* reader extras */
 .reader-shell { display: grid; grid-template-columns: 280px minmax(0,1fr); min-height: calc(100vh - 68px); }
@@ -364,3 +369,9 @@ p { margin: 0; }
 .shortcut-row kbd { min-width: 120px; background: #f3f6f2; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font-size: 12px; font-family: inherit; }
 .reader-page { display: block; }
 @media (max-width: 900px) { .mode-switch { display: none; } }
+/* warm paper effect */
+.reader-stage.theme-warm .reader-page { filter: sepia(0.18) saturate(0.85) brightness(0.98) contrast(0.98); background: #f6f0df; }
+.reader-stage.theme-warm .page-wrap { background: transparent; }
+/* nature touches */
+.page-head h1 { display:flex; align-items:center; gap:8px; }
+.brand-mark { filter: drop-shadow(0 4px 10px rgba(62,124,89,.12)); }

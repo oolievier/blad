@@ -32,10 +32,11 @@ export function DocumentCard({ doc, onDelete, onShare, onEdit, onFilterAuthor, o
               <span className="cover-author">{doc.author || 'PDF-document'}</span>
             </div>
             <div className="doc-cover-lines"><i /><i /><i /><i /><i /></div>
+            <div className="cover-leaf" aria-hidden="true">🍃</div>
           </div>
         )}
         <div className="book-spine" />
-        {done && <span className="done-badge" title="Uitgelezen">✓ Uitgelezen</span>}
+        {done && <span className="done-badge" title="Uitgelezen">🌿 Uitgelezen</span>}
       </div>
       <div className="doc-body">
         <div className="doc-top">

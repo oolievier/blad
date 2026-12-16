@@ -94,10 +94,13 @@ export function Reader({ id, shareId }: Props) {
         const loaded = await task.promise;
         if (cancelled) return;
         setPdf(loaded);
-        getOutlineItems(loaded).then(setOutline).catch(() => {});
+        // Non-blocking extras
+        void getOutlineItems(loaded).then((items) => { if (!cancelled) setOutline(items); }).catch(() => {});
         if (id && user) {
-          api<{ bookmarks: Bookmark[] }>(`/api/documents?action=bookmarks&id=${id}`).then((d) => !cancelled && setBookmarks(d.bookmarks)).catch(() => {});
-          api<{ highlights: Highlight[] }>(`/api/documents?action=highlights&id=${id}`).then((d) => !cancelled && setHighlights(d.highlights)).catch(() => {});
+          void Promise.all([
+            api<{ bookmarks: Bookmark[] }>(`/api/documents?action=bookmarks&id=${id}`).then((d) => { if (!cancelled) setBookmarks(d.bookmarks); }).catch(() => {}),
+            api<{ highlights: Highlight[] }>(`/api/documents?action=highlights&id=${id}`).then((d) => { if (!cancelled) setHighlights(d.highlights); }).catch(() => {}),
+          ]);
         }
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : 'Kon deze pdf niet laden.');
