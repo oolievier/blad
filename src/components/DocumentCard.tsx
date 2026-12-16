@@ -32,11 +32,11 @@ export function DocumentCard({ doc, onDelete, onShare, onEdit, onFilterAuthor, o
               <span className="cover-author">{doc.author || 'PDF-document'}</span>
             </div>
             <div className="doc-cover-lines"><i /><i /><i /><i /><i /></div>
-            <div className="cover-leaf" aria-hidden="true">🍃</div>
+
           </div>
         )}
         <div className="book-spine" />
-        {done && <span className="done-badge" title="Uitgelezen">🌿 Uitgelezen</span>}
+                {done && <span className="done-badge" title="Uitgelezen">Uitgelezen</span>}
       </div>
       <div className="doc-body">
         <div className="doc-top">
@@ -58,9 +58,9 @@ export function DocumentCard({ doc, onDelete, onShare, onEdit, onFilterAuthor, o
         </div>
       </div>
       <div className="doc-actions" onClick={(e) => e.stopPropagation()}>
-        {owner && <button className="icon-btn" title="Bewerken" onClick={() => onEdit(doc)}>✎</button>}
-        <button className="icon-btn" title="Delen" onClick={() => onShare(doc)}><Share size={17} /></button>
-        {owner && <button className="icon-btn danger" title="Verwijderen" onClick={() => onDelete(doc)}><Trash size={17} /></button>}
+        {owner && <button type="button" className="icon-btn" title="Bewerken" onClick={(e) => { e.preventDefault(); e.stopPropagation(); onEdit(doc); }}>✎</button>}
+        <button type="button" className="icon-btn" title="Delen" onClick={(e) => { e.preventDefault(); e.stopPropagation(); onShare(doc); }}><Share size={17} /></button>
+        {owner && <button type="button" className="icon-btn danger" title="Verwijderen" onClick={(e) => { e.preventDefault(); e.stopPropagation(); onDelete(doc); }}><Trash size={17} /></button>}
       </div>
     </article>
   );

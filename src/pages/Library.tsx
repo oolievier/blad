@@ -175,16 +175,15 @@ export function Library() {
     setTimeout(() => setCopied(false), 1800);
   };
 
-  if (loading || fetching) return <main className="app-main"><div className="loading">🍃 Blad bladert even door je boekenkast…</div></main>;
+  if (loading || fetching) return <main className="app-main"><div className="loading">Blad bladert even door je boekenkast…</div></main>;
 
   return (
     <main className="app-main">
       <div className="page-head">
         <div>
           <span className="eyebrow">Jouw leesplek</span>
-          <h1>Hoi {user?.name.split(' ')[0] || 'lezer'} 🌿</h1>
+          <h1>Hoi {user?.name.split(' ')[0] || 'lezer'}</h1>
           <p>Wat wil je vandaag lezen? Sla een bladzijde om en kom tot rust.</p>
-          {streak && streak.current_streak > 0 && <div className="streak-pill" title="Je leesstreep">🍃 {streak.current_streak} {streak.current_streak === 1 ? 'dag' : 'dagen'} op rij gelezen · blijf bladeren</div>}
         </div>
         <Button onClick={() => navigate('/app/upload')}><Upload size={18} /> Pdf uploaden</Button>
       </div>
