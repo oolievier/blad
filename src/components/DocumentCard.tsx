@@ -20,7 +20,11 @@ export function DocumentCard({ doc, onDelete, onShare, onEdit, onFilterAuthor, o
   useEffect(() => { setCoverFailed(false); }, [doc.cover_blob_url, doc.id]);
 
   return (
-    <article className="doc-card" onClick={() => navigate(`/app/lees/${doc.id}`)}>
+    <article className="doc-card" onClick={(e) => {
+      const target = e.target as HTMLElement;
+      if (target.closest('.doc-actions')) return;
+      navigate(`/app/lees/${doc.id}`);
+    }}>
       <div className="doc-cover book-cover">
         {coverSrc ? (
           <img className="cover-image" src={coverSrc} alt="" loading="lazy" onError={() => setCoverFailed(true)} />
@@ -57,7 +61,7 @@ export function DocumentCard({ doc, onDelete, onShare, onEdit, onFilterAuthor, o
           <span className="progress-text">{done ? 'Uitgelezen' : minsLeft ? `~${minsLeft} min over` : total ? `${pct}%` : 'Bezig'}</span>
         </div>
       </div>
-      <div className="doc-actions" onClick={(e) => e.stopPropagation()}>
+      <div className="doc-actions" onClick={(e) => { e.stopPropagation(); }} onMouseDown={(e) => e.stopPropagation()}>
         {owner && <button type="button" className="icon-btn" title="Bewerken" onClick={(e) => { e.preventDefault(); e.stopPropagation(); onEdit(doc); }}>✎</button>}
         <button type="button" className="icon-btn" title="Delen" onClick={(e) => { e.preventDefault(); e.stopPropagation(); onShare(doc); }}><Share size={17} /></button>
         {owner && <button type="button" className="icon-btn danger" title="Verwijderen" onClick={(e) => { e.preventDefault(); e.stopPropagation(); onDelete(doc); }}><Trash size={17} /></button>}
