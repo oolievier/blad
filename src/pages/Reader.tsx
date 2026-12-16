@@ -68,6 +68,7 @@ export function Reader({ id, shareId }: Props) {
   const [showHelp, setShowHelp] = useState(false);
   const [note, setNote] = useState('');
   const [markPos, setMarkPos] = useState<{ x: number; y: number; text: string; rects: { left: number; top: number; width: number; height: number }[] } | null>(null);
+  const [activeHighlightId, setActiveHighlightId] = useState<string | null>(null);
   const pageTexts = useRef<Map<number, string>>(new Map());
   const initialPage = useRef<number | null>(getPageFromUrl());
 
@@ -142,26 +143,22 @@ export function Reader({ id, shareId }: Props) {
         container.innerHTML = '';
         container.style.width = `${Math.floor(viewport.width)}px`;
         container.style.height = `${Math.floor(viewport.height)}px`;
+        container.style.setProperty('--scale-factor', String(scale));
         const textContent = await pdfPage.getTextContent();
-        const items = textContent.items as Array<{ str: string; transform: number[]; width: number; height: number; dir?: string; fontName?: string }>;
+        const items = textContent.items as Array<{ str: string; transform: number[]; width: number; height: number; dir?: string; fontName?: string; hasEOL?: boolean }>;
         for (const item of items) {
           if (!item.str) continue;
           const span = document.createElement('span');
           const tx = pdfjs.Util.transform(viewport.transform, item.transform);
           const fontHeight = Math.hypot(tx[2], tx[3]);
           const angle = Math.atan2(tx[1], tx[0]);
-          span.textContent = item.str;
-          span.style.position = 'absolute';
+          const fontAscent = fontHeight * 0.8;
+          span.textContent = item.str + (item.hasEOL ? '\n' : '');
           span.style.left = `${tx[4]}px`;
-          span.style.top = `${tx[5] - fontHeight}px`;
+          span.style.top = `${tx[5] - fontAscent}px`;
           span.style.fontSize = `${fontHeight}px`;
           span.style.fontFamily = 'sans-serif';
-          span.style.transformOrigin = '0% 0%';
           span.style.transform = `rotate(${angle}rad)`;
-          span.style.whiteSpace = 'pre';
-          span.style.color = 'transparent';
-          span.style.cursor = 'text';
-          span.style.lineHeight = '1';
           container.appendChild(span);
         }
       }
@@ -294,30 +291,20 @@ export function Reader({ id, shareId }: Props) {
   if (error) return <main className="reader-error"><p>{error}</p><Button onClick={back}>Terug</Button></main>;
 
   return (
-    <main className={`reader ${focus ? 'focus' : ''}`}>
+    <main className={`reader ${focus ? 'focus' : ''} theme-${mode}`}>
       {!focus && (
         <div className="reader-topbar">
-          <div className="left">
-            <button className="icon-btn" onClick={back} title="Terug"><Close size={20} /></button>
-            <button className="icon-btn" onClick={() => setPanel((p) => p ? null : 'outline')} title="Zijpaneel"><Book size={20} /></button>
-            <div className="reader-title">
-              <span>Blad</span>
-              <strong>{title || 'Document laden…'}</strong>
+          <div className="reader-topbar-inner reader-topbar-compact">
+            <div className="left">
+              <button className="icon-btn" onClick={back} title="Terug"><Close size={20} /></button>
+              <div className="reader-title">
+                <span>Blad</span>
+                <strong>{title || 'Document laden…'}</strong>
+              </div>
             </div>
-          </div>
-          <div className="right">
-            <div className="mode-switch">
-              {([['white','Helder'],['warm','Warm'],['night','Nacht'],['book','Boek']] as [Mode,string][]).map(([m,label]) => (
-                <button key={m} className={mode===m?'active':''} onClick={() => setMode(m)}>{label}</button>
-              ))}
+            <div className="right">
+              <span className="reader-page-badge">{pdf ? `Pagina ${page} / ${pdf.numPages}` : 'Laden…'}</span>
             </div>
-            <button className="icon-btn" onClick={() => setShowSearch((v)=>!v)} title="Zoeken (Ctrl/Cmd+F)"><Search size={18} /></button>
-            {id && user && <button className={`icon-btn ${isBookmarked ? 'active-mark' : ''}`} onClick={() => void toggleBookmark()} title="Bladwijzer (B)">🔖</button>}
-            <button className="icon-btn" onClick={() => setScale((s) => Math.max(0.7, +(s - 0.1).toFixed(2)))} title="Uitzoomen (-)"><Minus size={18} /></button>
-            <span className="zoom">{Math.round(scale * 100)}%</span>
-            <button className="icon-btn" onClick={() => setScale((s) => Math.min(2.8, +(s + 0.1).toFixed(2)))} title="Inzoomen (+)"><Plus size={18} /></button>
-            <a className="icon-btn" href={pageUrl} download title="Downloaden"><Download size={18} /></a>
-            <Button variant="soft" onClick={() => { setShowShare(true); setCopied(false); }}><Share size={16} /> Delen</Button>
           </div>
         </div>
       )}
@@ -358,10 +345,10 @@ export function Reader({ id, shareId }: Props) {
               <div className="side-list">
                 {highlights.length ? highlights.map((h) => (
                   <div key={h.id} className="side-item">
-                    <button className="side-item-main" onClick={() => setPage(h.page_number)}><span>“{h.selected_text.slice(0, 80)}{h.selected_text.length>80?'…':''}”</span><small>p. {h.page_number}</small></button>
+                    <button className="side-item-main" onClick={() => { setPage(h.page_number); setActiveHighlightId(h.id); }}><span>“{h.selected_text.slice(0, 80)}{h.selected_text.length>80?'…':''}”</span><small>p. {h.page_number}</small></button>
                     <button className="icon-btn danger" onClick={() => void removeHighlight(h)} title="Verwijderen">×</button>
                   </div>
-                )) : <p className="side-empty">Selecteer tekst in de pdf en klik op “Markeren”.</p>}
+                )) : <p className="side-empty">Selecteer tekst in de pdf en klik op “Markeren”. Klik op een markering om te ontmarkeren.</p>}
               </div>
             )}
           </aside>
@@ -378,10 +365,26 @@ export function Reader({ id, shareId }: Props) {
                   {pageHighlights.map((h) => {
                     let rects: {left:number;top:number;width:number;height:number}[] = [];
                     try { rects = JSON.parse(h.rects_json); } catch { rects = []; }
-                    return rects.map((r, i) => <span key={h.id + i} className="highlight-rect" style={{ left: `${r.left}%`, top: `${r.top}%`, width: `${r.width}%`, height: `${r.height}%` }} />);
+                    return rects.map((r, i) => (
+                      <span
+                        key={h.id + i}
+                        className={`highlight-rect ${activeHighlightId === h.id ? 'active' : ''}`}
+                        style={{ left: `${r.left}%`, top: `${r.top}%`, width: `${r.width}%`, height: `${r.height}%` }}
+                        onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
+                        onClick={(e) => { e.preventDefault(); e.stopPropagation(); setActiveHighlightId((cur) => cur === h.id ? null : h.id); }}
+                      />
+                    ));
                   })}
                 </div>
                 {markPos && <button className="mark-btn" style={{ left: `${markPos.x}%`, top: `${markPos.y}%` }} onMouseDown={(e) => e.preventDefault()} onClick={() => void addHighlight()}>Markeren</button>}
+                {activeHighlightId && !markPos && (() => {
+                  const h = pageHighlights.find((x) => x.id === activeHighlightId);
+                  if (!h) return null;
+                  let rects: {left:number;top:number;width:number;height:number}[] = [];
+                  try { rects = JSON.parse(h.rects_json); } catch { rects = []; }
+                  const last = rects[rects.length - 1] || { left: 50, top: 10, width: 0, height: 0 };
+                  return <button className="mark-btn danger" style={{ left: `${last.left + last.width / 2}%`, top: `${last.top}%` }} onMouseDown={(e)=>e.preventDefault()} onClick={() => { void removeHighlight(h); setActiveHighlightId(null); }}>Markering verwijderen</button>;
+                })()}
               </div>
               {mode === 'book' && pdf && page + 1 <= pdf.numPages && (
                 <div className="page-container" style={{ position: 'relative' }}>
@@ -392,10 +395,37 @@ export function Reader({ id, shareId }: Props) {
           </div>
 
           {!focus && pdf && (
-            <div className="reader-bottombar">
-              <button className="icon-btn" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - (mode==='book'?2:1)))}><ChevronLeft size={20} /></button>
-              <div className="page-indicator"><span>Pagina</span><input type="number" min={1} max={pdf.numPages} value={page} onChange={(e) => setPage(Math.min(pdf.numPages, Math.max(1, Number(e.target.value) || 1)))} /><span>van {pdf.numPages}</span></div>
-              <button className="icon-btn" disabled={page >= pdf.numPages} onClick={() => setPage((p) => Math.min(pdf.numPages, p + (mode==='book'?2:1)))}><ChevronRight size={20} /></button>
+            <div className="reader-dock-wrap">
+              <div className="reader-dock">
+                <div className="dock-group">
+                  <button className={`icon-btn ${panel ? 'active-mark' : ''}`} onClick={() => setPanel((p) => p ? null : 'outline')} title="Paneel"><Book size={18} /></button>
+                  <button className={`icon-btn ${showSearch ? 'active-mark' : ''}`} onClick={() => setShowSearch((v)=>!v)} title="Zoeken"><Search size={18} /></button>
+                  {id && user && <button className={`icon-btn ${isBookmarked ? 'active-mark' : ''}`} onClick={() => void toggleBookmark()} title="Bladwijzer">🔖</button>}
+                </div>
+                <div className="dock-divider" />
+                <div className="dock-group dock-pages">
+                  <button className="icon-btn" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - (mode==='book'?2:1)))}><ChevronLeft size={20} /></button>
+                  <div className="page-indicator compact"><span>Pagina</span><input type="number" min={1} max={pdf.numPages} value={page} onChange={(e) => setPage(Math.min(pdf.numPages, Math.max(1, Number(e.target.value) || 1)))} /><span>van {pdf.numPages}</span></div>
+                  <button className="icon-btn" disabled={page >= pdf.numPages} onClick={() => setPage((p) => Math.min(pdf.numPages, p + (mode==='book'?2:1)))}><ChevronRight size={20} /></button>
+                </div>
+                <div className="dock-divider" />
+                <div className="dock-group">
+                  <button className="icon-btn" onClick={() => setScale((s) => Math.max(0.7, +(s - 0.1).toFixed(2)))} title="Uitzoomen"><Minus size={18} /></button>
+                  <span className="zoom">{Math.round(scale * 100)}%</span>
+                  <button className="icon-btn" onClick={() => setScale((s) => Math.min(2.8, +(s + 0.1).toFixed(2)))} title="Inzoomen"><Plus size={18} /></button>
+                </div>
+                <div className="dock-divider" />
+                <div className="dock-group mode-switch dock-modes">
+                  {([['white','Helder'],['warm','Warm'],['night','Nacht'],['book','Boek']] as [Mode,string][]).map(([m,label]) => (
+                    <button key={m} className={mode===m?'active':''} onClick={() => setMode(m)}>{label}</button>
+                  ))}
+                </div>
+                <div className="dock-divider" />
+                <div className="dock-group">
+                  <a className="icon-btn" href={pageUrl} download title="Downloaden"><Download size={18} /></a>
+                  <button className="share-pill" onClick={() => { setShowShare(true); setCopied(false); }}><Share size={16} /> Delen</button>
+                </div>
+              </div>
             </div>
           )}
         </div>
