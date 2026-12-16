@@ -3,7 +3,7 @@ import { api } from '../api';
 import type { Document } from '../api';
 import { useAuth } from '../auth';
 import { navigate } from '../router';
-import { Button, Empty, Modal } from '../components/UI';
+import { Button, Empty, Field, Modal } from '../components/UI';
 import { DocumentCard } from '../components/DocumentCard';
 import { Check, Link, Search, Upload } from '../components/Icons';
 
@@ -14,10 +14,13 @@ export function Library() {
   const [docs, setDocs] = useState<Document[]>([]);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
+  const [category, setCategory] = useState('all');
   const [fetching, setFetching] = useState(true);
   const [error, setError] = useState('');
   const [toDelete, setToDelete] = useState<Document | null>(null);
   const [toShare, setToShare] = useState<Document | null>(null);
+  const [toEdit, setToEdit] = useState<Document | null>(null);
+  const [editForm, setEditForm] = useState({ title: '', author: '', category: '', description: '' });
   const [shareEmail, setShareEmail] = useState('');
   const [copied, setCopied] = useState(false);
 
@@ -36,14 +39,18 @@ export function Library() {
     if (user) void load();
   }, [loading, user]);
 
+  const categories = useMemo(() => ['all', ...Array.from(new Set(docs.map((d) => d.category).filter(Boolean))).sort((a,b)=>a.localeCompare(b,'nl'))], [docs]);
+
   const visible = useMemo(() => docs.filter((d) => {
-    const matches = d.title.toLowerCase().includes(query.toLowerCase()) || d.description.toLowerCase().includes(query.toLowerCase());
+    const q = query.toLowerCase();
+    const matches = d.title.toLowerCase().includes(q) || d.description.toLowerCase().includes(q) || (d.author||'').toLowerCase().includes(q) || (d.category||'').toLowerCase().includes(q);
     if (!matches) return false;
     if (filter === 'mine') return !d.shared_with_me;
     if (filter === 'public') return d.visibility === 'public';
     if (filter === 'shared') return d.shared_with_me;
-    return true;
-  }), [docs, query, filter]);
+    if (category !== 'all' && d.category !== category) return false;
+    return category === 'all' ? true : d.category === category;
+  }), [docs, query, filter, category]);
 
   const remove = async () => {
     if (!toDelete) return;
@@ -52,6 +59,20 @@ export function Library() {
       setDocs((prev) => prev.filter((d) => d.id !== toDelete.id));
       setToDelete(null);
     } catch (err) { setError(err instanceof Error ? err.message : 'Verwijderen mislukt.'); }
+  };
+
+  const openEdit = (doc: Document) => {
+    setToEdit(doc);
+    setEditForm({ title: doc.title, author: doc.author || '', category: doc.category || '', description: doc.description || '' });
+  };
+
+  const saveEdit = async () => {
+    if (!toEdit) return;
+    try {
+      const data = await api<{ document: Document }>(`/api/documents?action=save&id=${toEdit.id}`, { method: 'PATCH', body: JSON.stringify(editForm) });
+      setDocs((prev) => prev.map((d) => d.id === toEdit.id ? data.document : d));
+      setToEdit(null);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Opslaan mislukt.'); }
   };
 
   const toggleVisibility = async (doc: Document) => {
@@ -88,20 +109,25 @@ export function Library() {
       </div>
 
       <div className="toolbar">
-        <div className="search-box"><Search size={18} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Zoek in je boekenkast…" /></div>
+        <div className="search-box"><Search size={18} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Zoek op naam, auteur of categorie…" /></div>
         <div className="filters">
           {([['all','Alles'],['mine','Mijn pdf’s'],['public','Openbaar'],['shared','Gedeeld met mij']] as [Filter,string][]).map(([key, label]) => (
             <button key={key} className={filter === key ? 'active' : ''} onClick={() => setFilter(key)}>{label}</button>
           ))}
         </div>
       </div>
+      {categories.length > 2 && (
+        <div className="category-chips">
+          {categories.map((c) => <button key={c} className={`chip ${category === c ? 'active' : ''}`} onClick={() => setCategory(c)}>{c === 'all' ? 'Alle categorieën' : c}</button>)}
+        </div>
+      )}
 
       {error && <div className="notice error">{error}</div>}
 
       {visible.length === 0 ? (
         <Empty title={docs.length ? 'Niets gevonden' : 'Je boekenkast is nog leeg'} body={docs.length ? 'Probeer een andere zoekterm of filter.' : 'Upload je eerste pdf. Daarna staat hij hier klaar om te lezen.'} action={!docs.length && <Button onClick={() => navigate('/app/upload')}><Upload size={17} /> Upload je eerste pdf</Button>} />
       ) : (
-        <div className="doc-grid">{visible.map((doc) => <DocumentCard key={doc.id} doc={doc} onDelete={setToDelete} onShare={(d) => { setToShare(d); setCopied(false); }} />)}</div>
+        <div className="doc-grid">{visible.map((doc) => <DocumentCard key={doc.id} doc={doc} onDelete={setToDelete} onShare={(d) => { setToShare(d); setCopied(false); }} onEdit={openEdit} />)}</div>
       )}
 
       {toDelete && (
@@ -127,6 +153,17 @@ export function Library() {
             <div className="inline-form"><input value={shareEmail} onChange={(e) => setShareEmail(e.target.value)} placeholder="E-mailadres" type="email" /><Button variant="soft" onClick={() => void addAccess()}>Toevoegen</Button></div>
           </div>
           {error && <div className="form-error">{error}</div>}
+        </Modal>
+      )}
+
+      {toEdit && (
+        <Modal title="Pdf bewerken" onClose={() => setToEdit(null)}>
+          <Field label="Naam / titel" value={editForm.title} onChange={(e) => setEditForm({ ...editForm, title: e.target.value })} />
+          <Field label="Auteur of naam" value={editForm.author} onChange={(e) => setEditForm({ ...editForm, author: e.target.value })} placeholder="Bijv. Jan Jansen" />
+          <Field label="Categorie" value={editForm.category} onChange={(e) => setEditForm({ ...editForm, category: e.target.value })} placeholder="Bijv. Studie" />
+          <label className="field"><span>Beschrijving</span><input value={editForm.description} onChange={(e) => setEditForm({ ...editForm, description: e.target.value })} placeholder="Korte notitie (optioneel)" /></label>
+          {error && <div className="form-error">{error}</div>}
+          <div className="modal-actions"><Button variant="ghost" onClick={() => setToEdit(null)}>Annuleren</Button><Button onClick={() => void saveEdit()}>Opslaan</Button></div>
         </Modal>
       )}
     </main>

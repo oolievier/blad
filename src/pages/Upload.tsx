@@ -1,15 +1,19 @@
 import { useRef, useState } from 'react';
-import { api } from '../api';
 import type { Document } from '../api';
 import { useAuth } from '../auth';
 import { navigate } from '../router';
-import { Button } from '../components/UI';
+import { Button, Field } from '../components/UI';
 import { Book, Upload as UploadIcon } from '../components/Icons';
+
+const SUGGESTIONS = ['Studie', 'Werk', 'Recepten', 'Handleiding', 'Boek', 'Administratie', 'Persoonlijk'];
 
 export function UploadPage() {
   const { user, loading } = useAuth();
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
+  const [title, setTitle] = useState('');
+  const [author, setAuthor] = useState('');
+  const [category, setCategory] = useState('');
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -21,13 +25,15 @@ export function UploadPage() {
     if (f.type !== 'application/pdf' && !f.name.toLowerCase().endsWith('.pdf')) { setError('Kies een pdf-bestand.'); return; }
     if (f.size > 25 * 1024 * 1024) { setError('Een pdf mag maximaal 25 MB zijn.'); return; }
     setFile(f); setError('');
+    if (!title) setTitle(f.name.replace(/\.pdf$/i, '').replace(/[-_]+/g, ' ').trim());
   };
 
   const submit = async () => {
     if (!file) return;
     setBusy(true); setError('');
     try {
-      const response = await fetch(`/api/documents/upload?filename=${encodeURIComponent(file.name)}`, {
+      const params = new URLSearchParams({ filename: file.name, title, author, category });
+      const response = await fetch(`/api/documents/upload?${params.toString()}`, {
         method: 'POST', credentials: 'include',
         headers: { 'Content-Type': 'application/pdf' },
         body: file,
@@ -42,7 +48,7 @@ export function UploadPage() {
 
   return (
     <main className="app-main narrow">
-      <div className="page-head"><div><span className="eyebrow">Nieuw in je boekenkast</span><h1>Pdf uploaden</h1><p>Je document staat standaard op privé. Dat verander je later makkelijk.</p></div></div>
+      <div className="page-head"><div><span className="eyebrow">Nieuw in je boekenkast</span><h1>Pdf uploaden</h1><p>Geef je pdf een naam en categorie. Je document staat standaard op privé.</p></div></div>
       <div
         className={`dropzone ${dragging ? 'dragging' : ''} ${file ? 'has-file' : ''}`}
         onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
@@ -67,6 +73,18 @@ export function UploadPage() {
           </>
         )}
       </div>
+
+      <div className="upload-form">
+        <Field label="Naam / titel" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Bijv. Wiskunde samenvatting" />
+        <Field label="Auteur of naam (optioneel)" value={author} onChange={(e) => setAuthor(e.target.value)} placeholder="Bijv. Jan Jansen" />
+        <label className="field">
+          <span>Categorie (optioneel)</span>
+          <input value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Bijv. Studie" list="category-suggestions" />
+          <datalist id="category-suggestions">{SUGGESTIONS.map((s) => <option key={s} value={s} />)}</datalist>
+        </label>
+        <div className="suggestions">{SUGGESTIONS.map((s) => <button key={s} type="button" className={`chip ${category === s ? 'active' : ''}`} onClick={() => setCategory(s)}>{s}</button>)}</div>
+      </div>
+
       {error && <div className="notice error">{error}</div>}
       <div className="upload-actions">
         <Button variant="ghost" onClick={() => navigate('/app')}>Annuleren</Button>

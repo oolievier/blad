@@ -261,3 +261,15 @@ p { margin: 0; }
   .page-float i { margin: 0 1px; }
   .page-float .fit { display: none; }
 }
+
+/* extra: categorieën & upload metadata */
+.upload-form { margin-top: 22px; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; }
+.suggestions, .category-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.category-chips { margin: -8px 0 22px; }
+.chip { border: 1px solid var(--sage-200); background: var(--sage-50); color: var(--green-dark); padding: 7px 12px; border-radius: 20px; font-size: 12px; font-weight: 600; }
+.chip:hover { background: var(--sage-100); }
+.chip.active { background: var(--green); color: white; border-color: var(--green); }
+.pill-sage { background: #edf4ee; color: #3e6b52; }
+.doc-actions .icon-btn:first-child { font-size: 15px; line-height: 1; }
+@media (max-width: 850px) { .doc-actions { opacity: 1; } }
+@media (hover: none) { .doc-actions { opacity: 1; } }

@@ -38,6 +38,8 @@ export async function ensureDb() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
   `;
+  await db`ALTER TABLE documents ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT ''`;
+  await db`ALTER TABLE documents ADD COLUMN IF NOT EXISTS author TEXT NOT NULL DEFAULT ''`;
   await db`
     CREATE TABLE IF NOT EXISTS document_access (
       document_id UUID NOT NULL REFERENCES documents(id) ON DELETE CASCADE,

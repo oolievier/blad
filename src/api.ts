@@ -4,6 +4,8 @@ export type Document = {
   owner_id: string;
   title: string;
   description: string;
+  category: string;
+  author: string;
   blob_url: string;
   blob_pathname: string;
   size_bytes: number;

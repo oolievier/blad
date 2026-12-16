@@ -5,7 +5,7 @@ import { deletePdf } from './_lib/blob.js';
 
 type Doc = {
   id: string; owner_id: string; title: string; description: string; blob_url: string;
-  blob_pathname: string; visibility: 'private' | 'public'; share_id: string;
+  blob_pathname: string; visibility: 'private' | 'public'; share_id: string; category: string; author: string;
 };
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -76,12 +76,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (action === 'save' && req.method === 'PATCH') {
     if (doc.owner_id !== user.id) return json(res, 403, { error: 'Alleen de eigenaar kan dit wijzigen.' });
-    const { title, description, visibility } = (req.body || {}) as Record<string, unknown>;
+    const { title, description, visibility, category, author } = (req.body || {}) as Record<string, unknown>;
     if (visibility && visibility !== 'private' && visibility !== 'public') return json(res, 400, { error: 'Ongeldige zichtbaarheid.' });
     const updated = await sql()`
       UPDATE documents
-      SET title = ${title === undefined ? doc.title : String(title)},
-          description = ${description === undefined ? doc.description : String(description)},
+      SET title = ${title === undefined ? doc.title : String(title).slice(0, 120)},
+          description = ${description === undefined ? doc.description : String(description).slice(0, 300)},
+          category = ${category === undefined ? doc.category : String(category).slice(0, 40)},
+          author = ${author === undefined ? doc.author : String(author).slice(0, 60)},
           visibility = ${visibility === undefined ? doc.visibility : String(visibility)},
           updated_at = now()
       WHERE id = ${id}
